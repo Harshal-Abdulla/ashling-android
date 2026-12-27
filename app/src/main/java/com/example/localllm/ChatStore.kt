@@ -1,6 +1,5 @@
 package com.example.localllm
 
-import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -13,9 +12,9 @@ import java.io.File
  */
 data class Conversation(
     val id: String,
-    var title: String,
-    val messages: MutableList<ChatMessage> = mutableListOf(),
-    var updatedAt: Long = System.currentTimeMillis()
+    val title: String = "New chat",
+    val messages: List<ChatMessage> = emptyList(),
+    val updatedAt: Long = 0
 )
 
 /**
@@ -24,80 +23,93 @@ data class Conversation(
  * No database. There will be tens of these, not thousands, and the whole file
  * is small enough to read and write in one go. Room would be three more
  * dependencies and a migration story for something a text file does fine.
- *
- * Everything here is on-device. The app has no internet permission for chat,
- * and the history never leaves the phone.
  */
-object ChatStore {
+class ChatStore(private val file: File) {
 
-    private const val FILE_NAME = "conversations.json"
-    private const val TITLE_MAX = 40
-
-    private fun file(context: Context) = File(context.filesDir, FILE_NAME)
-
-    fun load(context: Context): MutableList<Conversation> {
-        val f = file(context)
-        if (!f.exists()) return mutableListOf()
-
+    fun load(): List<Conversation> {
+        if (!file.exists()) return emptyList()
         return try {
-            val root = JSONArray(f.readText())
-            val out = mutableListOf<Conversation>()
-            for (i in 0 until root.length()) {
-                val obj = root.getJSONObject(i)
-                val msgs = mutableListOf<ChatMessage>()
-                val arr = obj.optJSONArray("messages") ?: JSONArray()
-                for (j in 0 until arr.length()) {
-                    val m = arr.getJSONObject(j)
-                    msgs.add(ChatMessage(m.optString("text"), m.optBoolean("isUser")))
-                }
-                out.add(
-                    Conversation(
-                        id = obj.optString("id"),
-                        title = obj.optString("title", "Chat"),
-                        messages = msgs,
-                        updatedAt = obj.optLong("updatedAt")
-                    )
-                )
-            }
-            // Newest first, which is the order people expect a chat list in.
-            out.sortByDescending { it.updatedAt }
-            out
+            parse(file.readText())
         } catch (e: Exception) {
-            // A corrupted file should not stop the app opening. Losing the
-            // history is bad; refusing to start is worse.
-            mutableListOf()
+            // A corrupted file should not stop the app opening. Move it aside
+            // rather than ignoring it, because the next save would otherwise
+            // write over history that might still be recoverable.
+            file.renameTo(File(file.path + ".corrupt"))
+            emptyList()
         }
     }
 
-    fun save(context: Context, conversations: List<Conversation>) {
+    /**
+     * Writes to a second file and then swaps it in. Writing straight over the
+     * real one meant that being killed half way through a save lost every chat.
+     */
+    @Synchronized
+    fun save(conversations: List<Conversation>) {
         try {
+            val temp = File(file.path + ".new")
+            temp.outputStream().use { out ->
+                out.write(toJson(conversations).toByteArray())
+                out.fd.sync()
+            }
+            temp.renameTo(file)
+        } catch (e: java.io.IOException) {
+            // Most likely the phone is full. The chat on screen still works,
+            // and the previous save is still intact.
+        }
+    }
+
+    companion object {
+        private const val TITLE_MAX = 80
+
+        fun parse(json: String): List<Conversation> {
+            val root = JSONArray(json)
+            return (0 until root.length()).map { i ->
+                val obj = root.getJSONObject(i)
+                val arr = obj.optJSONArray("messages") ?: JSONArray()
+                val messages = (0 until arr.length()).map { j ->
+                    val m = arr.getJSONObject(j)
+                    ChatMessage(m.optString("text"), m.optBoolean("isUser"))
+                }
+                Conversation(
+                    id = obj.optString("id"),
+                    title = obj.optString("title", "Chat"),
+                    // Versions before 3.0 saved the welcome text as if the model
+                    // had said it. Nothing real can come before the first question.
+                    messages = messages.dropWhile { !it.isUser },
+                    updatedAt = obj.optLong("updatedAt")
+                )
+            }.filter { it.messages.isNotEmpty() }.sortedByDescending { it.updatedAt }
+        }
+
+        fun toJson(conversations: List<Conversation>): String {
             val root = JSONArray()
             conversations.forEach { c ->
-                val msgs = JSONArray()
-                c.messages.forEach { m ->
-                    msgs.put(JSONObject().put("text", m.text).put("isUser", m.isUser))
+                val messages = JSONArray()
+                // An empty message is a reply that has not started yet.
+                c.messages.filter { it.text.isNotEmpty() }.forEach { m ->
+                    messages.put(JSONObject().put("text", m.text).put("isUser", m.isUser))
                 }
                 root.put(
                     JSONObject()
                         .put("id", c.id)
                         .put("title", c.title)
                         .put("updatedAt", c.updatedAt)
-                        .put("messages", msgs)
+                        .put("messages", messages)
                 )
             }
-            file(context).writeText(root.toString())
-        } catch (e: Exception) {
-            // Nothing useful to do here. The chat on screen still works.
+            return root.toString()
         }
-    }
 
-    /** First thing the user said, trimmed to something that fits in the list. */
-    fun titleFrom(messages: List<ChatMessage>): String {
-        val first = messages.firstOrNull { it.isUser }?.text?.trim().orEmpty()
-        if (first.isEmpty()) return "New chat"
-        return if (first.length <= TITLE_MAX) first else first.take(TITLE_MAX).trimEnd() + "…"
-    }
+        /** First thing the user said, trimmed to something that fits in the list. */
+        fun titleFrom(text: String): String {
+            val line = text.trim().replace(Regex("\\s+"), " ")
+            return if (line.length <= TITLE_MAX) line else line.take(TITLE_MAX).trimEnd() + "…"
+        }
 
-    fun newConversation(): Conversation =
-        Conversation(id = System.currentTimeMillis().toString(), title = "New chat")
+        /** The whole chat as plain text, for sharing. */
+        fun asText(chat: Conversation): String =
+            chat.messages.filter { it.text.isNotEmpty() }.joinToString("\n\n") { m ->
+                if (m.isUser) "You: ${m.text}" else "Ashling: ${Markdown.parse(m.text).text}"
+            }
+    }
 }

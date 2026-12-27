@@ -1,141 +1,115 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/surface"
-    android:orientation="vertical"
-    android:padding="16dp"
     android:layout_marginBottom="12dp"
-    android:elevation="2dp">
+    android:background="@drawable/bg_card"
+    android:orientation="vertical"
+    android:padding="16dp">
 
-    <!-- Model name -->
+    <TextView
+        android:id="@+id/tvRecommended"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="6dp"
+        android:background="@drawable/bg_badge"
+        android:paddingStart="10dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="3dp"
+        android:text="@string/recommended"
+        android:textColor="@color/brand"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
     <TextView
         android:id="@+id/tvModelName"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:textColor="@color/text"
         android:textSize="17sp"
-        android:textStyle="bold"
-        android:textColor="@color/text" />
+        android:textStyle="bold" />
 
-    <!-- Short description -->
     <TextView
         android:id="@+id/tvModelDescription"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:textSize="13sp"
-        android:textColor="@color/text_muted" />
+        android:textColor="@color/text_muted"
+        android:textSize="14sp" />
 
-    <!-- Storage / RAM / device tag chips -->
-    <LinearLayout
-        android:layout_width="match_parent"
+    <TextView
+        android:id="@+id/tvModelSize"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:orientation="horizontal">
+        android:textColor="@color/text"
+        android:textSize="13sp" />
 
-        <TextView
-            android:id="@+id/tvModelSize"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@color/bg"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingTop="3dp"
-            android:paddingBottom="3dp"
-            android:textSize="12sp"
-            android:textColor="#444444" />
+    <TextView
+        android:id="@+id/tvFit"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/tvModelRam"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:background="@color/bg"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingTop="3dp"
-            android:paddingBottom="3dp"
-            android:textSize="12sp"
-            android:textColor="#444444" />
-
-        <TextView
-            android:id="@+id/tvDeviceTag"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingTop="3dp"
-            android:paddingBottom="3dp"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:textColor="@color/surface" />
-
-    </LinearLayout>
-
-    <!-- License (tappable) -->
     <TextView
         android:id="@+id/tvModelLicense"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:textSize="12sp"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:minHeight="40dp"
         android:textColor="@color/brand"
-        android:clickable="true"
-        android:focusable="true" />
+        android:textSize="13sp" />
 
-    <!-- Downloaded / Active status -->
     <TextView
-        android:id="@+id/tvModelStatus"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:textSize="13sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
-
-    <!-- Download progress (shown only while downloading) -->
-    <TextView
-        android:id="@+id/tvDownloadProgress"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:textSize="13sp"
-        android:textColor="@color/brand"
-        android:visibility="gone" />
-
-    <ProgressBar
-        android:id="@+id/progressBarDownload"
-        style="?android:attr/progressBarStyleHorizontal"
+        android:id="@+id/tvState"
         android:layout_width="match_parent"
-        android:layout_height="8dp"
-        android:layout_marginTop="4dp"
-        android:max="100"
-        android:visibility="gone" />
+        android:layout_height="wrap_content"
+        android:textSize="14sp"
+        android:textStyle="bold" />
 
-    <!-- Action buttons -->
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:id="@+id/progress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:max="100"
+        app:indicatorColor="@color/brand"
+        app:trackColor="@color/brand_tint"
+        app:trackCornerRadius="3dp"
+        app:trackThickness="6dp" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical|end"
         android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btnUseModel"
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnMain"
+            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginEnd="8dp"
-            android:text="Use This Model" />
+            android:layout_weight="1" />
 
-        <Button
-            android:id="@+id/btnDownloadModel"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Download" />
-
+        <ImageButton
+            android:id="@+id/btnDelete"
+            style="@style/IconButton"
+            android:layout_marginStart="4dp"
+            app:srcCompat="@drawable/ic_delete"
+            app:tint="@color/text_muted" />
     </LinearLayout>
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnKaggle"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/kaggle_change" />
 </LinearLayout>

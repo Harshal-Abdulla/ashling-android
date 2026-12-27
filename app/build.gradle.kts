@@ -36,8 +36,8 @@ android {
             abiFilters += "arm64-v8a"
         }
 
-        versionCode = 13
-        versionName = "2.2"
+        versionCode = 14
+        versionName = "3.0"
     }
 
     signingConfigs {
@@ -75,6 +75,11 @@ android {
         // So instead of findViewById(R.id.btnSend), we write binding.btnSend
         viewBinding = true
     }
+
+    testOptions {
+        // Run the test classes side by side rather than one after another.
+        unitTests.all { it.maxParallelForks = 4 }
+    }
 }
 
 dependencies {
@@ -96,4 +101,10 @@ dependencies {
 
     // For extracting .tar, .tar.gz, and .zip archives when downloading models
     implementation("org.apache.commons:commons-compress:1.26.2")
+
+    // Tests only, none of this ends up in the app. org.json is part of Android
+    // but the tests run on the computer, so they need their own copy.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

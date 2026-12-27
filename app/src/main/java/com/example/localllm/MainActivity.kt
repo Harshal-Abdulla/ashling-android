@@ -1,65 +1,75 @@
 package com.example.localllm
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
-import android.content.SharedPreferences
+import android.os.Build
 import android.os.Bundle
-import androidx.core.content.ContextCompat
+import android.view.View
+import androidx.appcompat.widget.PopupMenu
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.viewModels
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
-import android.view.View
-import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doAfterTextChanged
+import androidx.drawerlayout.widget.DrawerLayout
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.localllm.databinding.ActivityMainBinding
-import com.google.mediapipe.tasks.genai.llminference.LlmInference
-import kotlinx.coroutines.Dispatchers
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 
+/**
+ * The chat screen. Only draws things and passes taps on. What is being drawn,
+ * and everything that takes time, lives in [ChatViewModel].
+ */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private lateinit var adapter: ChatAdapter
-    private lateinit var prefs: SharedPreferences
+    private val vm: ChatViewModel by viewModels()
 
-    private val messages = mutableListOf<ChatMessage>()
-    private var llm: LlmInference? = null
-
-    // True while a reply is streaming back. Stops a second request going out
-    // on top of the first one.
-    private var isGenerating = false
-
-    // Saved chats. Kept in memory while the app is open and written to disk
-    // whenever something changes, so nothing is lost if it gets killed.
-    private lateinit var conversations: MutableList<Conversation>
-    private lateinit var current: Conversation
-    private lateinit var chatListAdapter: ChatListAdapter
-
-
-
-    // activeModel = whichever model the user last selected in ModelLibraryActivity
-    // SharedPreferences = tiny key-value store that survives app restarts
-    // Think of it like a tiny dictionary saved to disk, like Python's shelve module
-    private var activeModelFile: String = ""
+    private val messageAdapter = ChatAdapter(::showMessageMenu)
+    private val chatListAdapter = ChatListAdapter(
+        onOpen = { vm.open(it); closeDrawer() },
+        onDelete = ::confirmDelete
+    )
+    private var shownChat: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Tapping "Open" after installing and then the icon later can make
+        // Android stack a second copy of this screen on top of the first. Two
+        // copies would load the model twice and save over each other's chats,
+        // so the extra one leaves and you see the one that was already there.
+        if (!isTaskRoot && intent.action == Intent.ACTION_MAIN) {
+            finish()
+            return
+        }
+
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         applyWindowInsets()
-
-        prefs = getSharedPreferences("localllm_prefs", MODE_PRIVATE)
-        activeModelFile = prefs.getString("active_model", "") ?: ""
-
+        setupList()
+        setupButtons()
+        setupDrawer()
+        observe()
         showAccuracyWarningIfFirstLaunch()
-        setupChat()
-        setupChatList()
-        loadModel()
+    }
+
+    // Called every time you come back to this screen, for example after picking
+    // a different model.
+    override fun onResume() {
+        super.onResume()
+        vm.refreshModel()
     }
 
     /**
@@ -69,401 +79,226 @@ class MainActivity : AppCompatActivity() {
      * Phones differ a lot here: notches, punch holes, gesture bars, and on
      * some phones a bottom bar that is there and on others one that isn't.
      * Hard-coded padding that looks right on one device is wrong on the next,
-     * so the system tells us the sizes and we use those.
-     *
-     * The keyboard counts as an inset too, which is what stops the text box
-     * ending up behind it while you are typing.
+     * so the system tells us the sizes and we use those. The keyboard counts as
+     * an inset too.
      */
     private fun applyWindowInsets() {
-        ViewCompat.setOnApplyWindowInsetsListener(binding.topBar) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.updatePadding(top = bars.top)
-            insets
-        }
+        ViewCompat.setOnApplyWindowInsetsListener(binding.drawerLayout) { _, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val gap = resources.getDimensionPixelSize(R.dimen.gap)
 
-        ViewCompat.setOnApplyWindowInsetsListener(binding.inputBar) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            binding.content.updatePadding(left = bars.left, right = bars.right)
+            binding.topBar.updatePadding(top = bars.top)
             // Whichever is taller: the keyboard when it is open, the gesture
             // bar when it is not.
-            view.updatePadding(bottom = maxOf(bars.bottom, ime.bottom))
-
-            // Follow the messages down as the keyboard opens, otherwise you end
-            // up typing at a view of the middle of the conversation.
-            if (messages.isNotEmpty()) {
-                binding.recyclerView.scrollToPosition(messages.lastIndex)
-            }
+            binding.inputBar.updatePadding(bottom = maxOf(bars.bottom, keyboard.bottom) + gap)
+            binding.drawerPanel.updatePadding(
+                left = bars.left + 2 * gap, top = bars.top + 2 * gap, bottom = bars.bottom + 2 * gap
+            )
+            // The note under the box is not worth the space while typing.
+            binding.tvDisclaimer.isVisible = keyboard.bottom == 0
             insets
         }
     }
 
-    /**
-     * Loads saved chats and wires up the side panel.
-     *
-     * The most recent chat is reopened on launch, so closing the app and coming
-     * back lands you where you left off rather than on a blank screen.
-     */
-    private fun setupChatList() {
-        conversations = ChatStore.load(this)
-        current = conversations.firstOrNull() ?: ChatStore.newConversation().also {
-            conversations.add(0, it)
+    private fun setupList() {
+        binding.recyclerView.apply {
+            adapter = messageAdapter
+            // The default cross-fade makes every update of a growing reply flash.
+            itemAnimator = null
+            layoutManager = LinearLayoutManager(this@MainActivity).apply { stackFromEnd = true }
+            // Follow the messages down when the keyboard opens.
+            addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, oldBottom ->
+                if (bottom < oldBottom) post { scrollToEnd() }
+            }
+        }
+    }
+
+    private fun setupButtons() {
+        binding.btnChats.setOnClickListener { binding.drawerLayout.openDrawer(binding.drawerPanel) }
+        binding.titleBlock.setOnClickListener { openModels() }
+        binding.btnNew.setOnClickListener { vm.newChat() }
+        binding.btnMore.setOnClickListener { showChatMenu() }
+        binding.btnGetModel.setOnClickListener { openModels() }
+        binding.tvStatus.setOnClickListener {
+            if (vm.status.value is ModelStatus.Problem) vm.refreshModel(retry = true) else openModels()
         }
 
-        messages.clear()
-        messages.addAll(current.messages)
-        adapter.notifyDataSetChanged()
+        binding.etMessage.doAfterTextChanged { updateSendButton() }
+        binding.btnSend.setOnClickListener {
+            if (vm.answering.value != null) {
+                vm.stop()
+                return@setOnClickListener
+            }
+            val text = binding.etMessage.text.toString().trim()
+            if (text.isNotEmpty() && vm.canSend) {
+                binding.etMessage.setText("")
+                vm.send(text)
+            }
+        }
 
-        chatListAdapter = ChatListAdapter(
-            conversations,
-            onOpen = { openConversation(it) },
-            onDelete = { deleteConversation(it) }
-        )
+        for (chip in listOf(binding.suggestion1, binding.suggestion2, binding.suggestion3)) {
+            chip.setOnClickListener { vm.send(chip.text.toString()) }
+        }
+    }
+
+    private fun setupDrawer() {
         binding.rvChats.layoutManager = LinearLayoutManager(this)
         binding.rvChats.adapter = chatListAdapter
+        binding.btnNewChat.setOnClickListener { vm.newChat(); closeDrawer() }
 
-        binding.btnChats.setOnClickListener {
-            binding.drawerLayout.openDrawer(binding.drawerPanel)
+        // Back closes the panel first, and only then leaves the app.
+        val closeFirst = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = closeDrawer()
         }
-        binding.btnNewChat.setOnClickListener { startNewConversation() }
+        onBackPressedDispatcher.addCallback(this, closeFirst)
+        binding.drawerLayout.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerOpened(drawerView: View) { closeFirst.isEnabled = true }
+            override fun onDrawerClosed(drawerView: View) { closeFirst.isEnabled = false }
+        })
+        // After a rotation the panel may come back already open.
+        binding.drawerLayout.post {
+            closeFirst.isEnabled = binding.drawerLayout.isDrawerOpen(binding.drawerPanel)
+        }
     }
 
-    private fun openConversation(chat: Conversation) {
-        saveCurrent()
-        current = chat
-        messages.clear()
-        messages.addAll(chat.messages)
-        adapter.notifyDataSetChanged()
-        binding.recyclerView.scrollToPosition(messages.size - 1)
-        binding.drawerLayout.closeDrawer(binding.drawerPanel)
-    }
-
-    private fun startNewConversation() {
-        saveCurrent()
-        // An unused empty chat is just clutter in the list, so reuse it rather
-        // than stacking up "New chat" rows.
-        val blank = conversations.firstOrNull { it.messages.isEmpty() }
-        current = blank ?: ChatStore.newConversation().also { conversations.add(0, it) }
-        messages.clear()
-        adapter.notifyDataSetChanged()
-        chatListAdapter.notifyDataSetChanged()
-        binding.drawerLayout.closeDrawer(binding.drawerPanel)
-        addWelcomeMessage()
-    }
-
-    private fun deleteConversation(chat: Conversation) {
-        AlertDialog.Builder(this)
-            .setTitle("Delete this chat?")
-            .setMessage(chat.title)
-            .setPositiveButton("Delete") { _, _ ->
-                conversations.remove(chat)
-                if (conversations.isEmpty()) conversations.add(ChatStore.newConversation())
-                if (current == chat) {
-                    current = conversations.first()
-                    messages.clear()
-                    messages.addAll(current.messages)
-                    adapter.notifyDataSetChanged()
+    private fun observe() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    combine(vm.current, vm.status, vm.answering) { chat, status, _ -> chat to status }
+                        .collect { (chat, status) -> draw(chat, status) }
                 }
-                chatListAdapter.notifyDataSetChanged()
-                ChatStore.save(this, conversations)
+                launch {
+                    combine(vm.conversations, vm.current) { all, chat -> all to chat.id }
+                        .collect { (all, id) -> chatListAdapter.show(all, id) }
+                }
+                launch { vm.notices.collect { Snackbar.make(binding.content, it, Snackbar.LENGTH_LONG).setAnchorView(binding.inputBar).show() } }
+                // A first model that finishes downloading while this is on
+                // screen should just start working.
+                launch { Downloads.states.collect { vm.refreshModel() } }
             }
-            .setNegativeButton("Keep", null)
-            .show()
+        }
     }
 
-    /** Copies what's on screen into the current chat and writes it out. */
-    private fun saveCurrent() {
-        if (!::current.isInitialized) return
-        current.messages.clear()
-        current.messages.addAll(messages)
-        current.updatedAt = System.currentTimeMillis()
-        if (current.title == "New chat") current.title = ChatStore.titleFrom(messages)
-        conversations.sortByDescending { it.updatedAt }
-        ChatStore.save(this, conversations)
+    private fun draw(chat: Conversation, status: ModelStatus) {
+        // Follow a growing reply, unless you have scrolled up to read something.
+        val switched = shownChat != chat.id
+        val follow = switched || !binding.recyclerView.canScrollVertically(1) ||
+            chat.messages.size > messageAdapter.itemCount
+        shownChat = chat.id
+        messageAdapter.show(chat.messages)
+        if (follow) scrollToEnd()
+
+        binding.tvModel.text = when (status) {
+            is ModelStatus.NoneChosen -> getString(R.string.choose_model)
+            is ModelStatus.Loading -> getString(R.string.loading_model, status.name)
+            is ModelStatus.Ready -> status.name
+            is ModelStatus.Problem -> getString(R.string.model_not_loaded)
+        }
+        binding.loading.isVisible = status is ModelStatus.Loading
+
+        val empty = chat.messages.isEmpty()
+        val noModel = status is ModelStatus.NoneChosen
+        // An empty chat already has a big button for picking a model.
+        binding.tvStatus.isVisible = status is ModelStatus.Problem || (noModel && !empty)
+        binding.tvStatus.text =
+            if (status is ModelStatus.Problem) status.message else getString(R.string.no_model_banner)
+        binding.emptyState.isVisible = empty
+        binding.tvEmptyText.setText(if (noModel) R.string.empty_no_model else R.string.empty_ready)
+        binding.btnGetModel.isVisible = noModel
+        binding.suggestions.isVisible = status is ModelStatus.Ready
+        updateSendButton()
+    }
+
+    private fun updateSendButton() {
+        val answering = vm.answering.value != null
+        binding.btnSend.setIconResource(if (answering) R.drawable.ic_stop else R.drawable.ic_send)
+        binding.btnSend.contentDescription = getString(if (answering) R.string.stop else R.string.send)
+        binding.btnSend.isEnabled = answering || (vm.canSend && !binding.etMessage.text.isNullOrBlank())
+    }
+
+    /** To the bottom of the last message, not its top, since a reply can be taller than the screen. */
+    private fun scrollToEnd() {
+        val last = messageAdapter.itemCount - 1
+        if (last < 0) return
+        binding.recyclerView.scrollToPosition(last)
+        binding.recyclerView.post { binding.recyclerView.scrollBy(0, 100_000) }
+    }
+
+    private fun closeDrawer() = binding.drawerLayout.closeDrawer(binding.drawerPanel)
+
+    private fun openModels() = startActivity(Intent(this, ModelLibraryActivity::class.java))
+
+    // ── Menus ──────────────────────────────────────────────────────────────
+
+    private fun showChatMenu() {
+        val hasMessages = vm.current.value.messages.isNotEmpty()
+        PopupMenu(this, binding.btnMore).apply {
+            menu.add(0, 1, 0, R.string.models)
+            menu.add(0, 2, 1, R.string.share_chat).isEnabled = hasMessages
+            menu.add(0, 3, 2, R.string.delete_this_chat).isEnabled = hasMessages
+            setOnMenuItemClickListener {
+                when (it.itemId) {
+                    1 -> openModels()
+                    2 -> share(ChatStore.asText(vm.current.value))
+                    3 -> confirmDelete(vm.current.value)
+                }
+                true
+            }
+        }.show()
+    }
+
+    private fun showMessageMenu(anchor: View, message: ChatMessage) {
+        val text = if (message.isUser) message.text else Markdown.parse(message.text).text
+        PopupMenu(this, anchor).apply {
+            menu.add(0, 1, 0, R.string.copy)
+            menu.add(0, 2, 1, R.string.share)
+            setOnMenuItemClickListener {
+                if (it.itemId == 1) copy(text) else share(text)
+                true
+            }
+        }.show()
+    }
+
+    private fun copy(text: String) {
+        getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
+        // Android 13 and up shows its own confirmation.
+        if (Build.VERSION.SDK_INT < 33) {
+            Snackbar.make(binding.content, R.string.copied, Snackbar.LENGTH_SHORT).setAnchorView(binding.inputBar).show()
+        }
+    }
+
+    private fun share(text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        startActivity(Intent.createChooser(send, null))
+    }
+
+    private fun confirmDelete(chat: Conversation) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.delete_chat_question)
+            .setMessage(chat.title)
+            .setPositiveButton(R.string.delete) { _, _ -> vm.delete(chat) }
+            .setNegativeButton(R.string.keep, null)
+            .show()
     }
 
     // SharedPreferences stores a flag "warning_shown" = true after first launch
     // So this dialog only appears once ever
     private fun showAccuracyWarningIfFirstLaunch() {
-        val warningShown = prefs.getBoolean("warning_shown", false)
-        if (warningShown) return
-
-        AlertDialog.Builder(this)
-            .setTitle("⚠️ ${getString(R.string.accuracy_warning_title)}")
-            .setMessage(getString(R.string.accuracy_warning_message))
-            .setPositiveButton("I understand") { dialog, _ ->
-                // Save that we've shown the warning, never show again
+        val prefs = getSharedPreferences("localllm_prefs", MODE_PRIVATE)
+        if (prefs.getBoolean("warning_shown", false)) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.accuracy_warning_title)
+            .setMessage(R.string.accuracy_warning_message)
+            .setPositiveButton(R.string.i_understand) { _, _ ->
                 prefs.edit().putBoolean("warning_shown", true).apply()
-                dialog.dismiss()
             }
             .setCancelable(false) // user MUST tap "I understand" to continue
             .show()
-    }
-
-    private fun setupChat() {
-        adapter = ChatAdapter(messages)
-
-        binding.recyclerView.apply {
-            adapter = this@MainActivity.adapter
-            // No change animation. The reply row is rebound many times while
-            // the answer streams in, and the default cross-fade made every
-            // update flash.
-            itemAnimator = null
-            layoutManager = LinearLayoutManager(this@MainActivity).also {
-                it.stackFromEnd = true
-            }
-        }
-
-        // Clear conversation button
-        binding.btnClear.setOnClickListener {
-            AlertDialog.Builder(this)
-                .setTitle("Clear conversation?")
-                .setMessage("This will erase all messages in this chat.")
-                .setPositiveButton("Clear") { _, _ ->
-                    messages.clear()
-                    adapter.notifyDataSetChanged()
-                    addMessage(ChatMessage("Conversation cleared. Ask me anything!", isUser = false))
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-
-        // Model library button, opens the model picker screen
-        binding.btnModels.setOnClickListener {
-            startActivity(Intent(this, ModelLibraryActivity::class.java))
-        }
-
-        binding.btnSend.setOnClickListener {
-            val text = binding.etMessage.text.toString().trim()
-            if (text.isEmpty()) return@setOnClickListener
-            if (llm == null) {
-                Toast.makeText(this, "Model still loading...", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            if (isGenerating) {
-                Toast.makeText(this, "Still answering, hold on", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            binding.etMessage.setText("")
-            sendMessage(text)
-        }
-    }
-
-    private fun loadModel() {
-        // If no model selected yet, send user to the model library
-        if (activeModelFile.isEmpty()) {
-            binding.tvStatus.text = "No model selected.\nTap Models to choose one."
-            binding.tvStatus.visibility = View.VISIBLE
-            return
-        }
-
-        val modelFile = File(getExternalFilesDir(null), activeModelFile)
-
-        if (!modelFile.exists()) {
-            binding.tvStatus.text = "Model file not found.\nTap Models to download it again."
-            binding.tvStatus.visibility = View.VISIBLE
-            return
-        }
-
-        binding.tvStatus.text = "Loading model..."
-        binding.tvStatus.visibility = View.VISIBLE
-        binding.btnSend.isEnabled = false
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val options = LlmInference.LlmInferenceOptions.builder()
-                    .setModelPath(modelFile.absolutePath)
-                    .setMaxTokens(512)
-                    .build()
-
-                val model = LlmInference.createFromOptions(this@MainActivity, options)
-
-                withContext(Dispatchers.Main) {
-                    llm = model
-                    binding.tvStatus.visibility = View.GONE
-                    binding.btnSend.isEnabled = true
-                    // Only greet an empty chat. This used to wipe the messages
-                    // every time the model finished loading, which threw away
-                    // whatever conversation had just been restored.
-                    if (messages.isEmpty()) addWelcomeMessage()
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    binding.tvStatus.text = "Error loading model: ${e.message}"
-                    binding.tvStatus.visibility = View.VISIBLE
-                }
-            }
-        }
-    }
-
-    private fun sendMessage(userText: String) {
-        isGenerating = true
-        addMessage(ChatMessage(userText, isUser = true))
-
-        messages.add(ChatMessage("", isUser = false))
-        val aiIndex = messages.lastIndex
-        adapter.notifyItemInserted(aiIndex)
-
-        binding.progressBar.visibility = View.VISIBLE
-        binding.btnSend.isEnabled = false
-
-        // Build prompt BEFORE launching the coroutine
-        // This captures the current state of messages on the main thread
-        val prompt = buildPrompt()
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val model = llm
-                if (model == null) {
-                    withContext(Dispatchers.Main) { finishGenerating("Model was closed.") }
-                    return@launch
-                }
-
-                // Synchronous, deliberately.
-                //
-                // generateResponseAsync streams token by token, which looks
-                // nicer, but the done flag never arrived for several of these
-                // models. The engine stayed busy, the send button stayed
-                // disabled, and the next message came back with "Previous
-                // invocation still processing". A timer to work around it only
-                // moved the problem, because it re-enabled the button while the engine
-                // was still locked.
-                //
-                // This call returns when the answer is finished, so there is no
-                // state to get stuck in. The trade is that words appear all at
-                // once instead of typing themselves out.
-                val reply = model.generateResponse(prompt)
-
-                // Store it already cleaned. The saved history is what gets fed
-                // back into the next prompt, and it is also what you read if
-                // you ever open the JSON file.
-                val cleaned = ReplyFormatter.clean(reply)
-
-                withContext(Dispatchers.Main) {
-                    messages[aiIndex] = ChatMessage(cleaned, isUser = false)
-                    adapter.notifyItemChanged(aiIndex)
-                    keepAtBottomIfAlreadyThere()
-                    finishGenerating(null)
-                    // Replies are written into the list by index rather than
-                    // through addMessage, so they need saving explicitly.
-                    saveCurrent()
-                    chatListAdapter.notifyDataSetChanged()
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    messages[aiIndex] = ChatMessage("Error: ${e.message}", isUser = false)
-                    adapter.notifyItemChanged(aiIndex)
-                    finishGenerating(null)
-                }
-            }
-        }
-    }
-
-    // Puts the UI back to idle after a reply finishes or fails.
-    // Was repeated in three places before, and one of them forgot to
-    // re-enable the send button.
-    private fun finishGenerating(error: String?) {
-        if (!isGenerating) return
-        isGenerating = false
-        binding.progressBar.visibility = View.GONE
-        binding.btnSend.isEnabled = true
-        if (error != null) {
-            Toast.makeText(this, error, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // Builds the full conversation history as a Gemma-format prompt
-    // This is what gives the AI "memory" of the conversation
-    //
-    // Example output:
-    // <start_of_turn>user
-    // What is 1+1?<end_of_turn>
-    // <start_of_turn>model
-    // 2<end_of_turn>
-    // <start_of_turn>user
-    // What did I just ask?<end_of_turn>
-    // <start_of_turn>model
-    //
-    /**
-     * Builds the prompt using the template the active model was trained with.
-     *
-     * This used to always write Gemma's format. Every other model then failed
-     * to recognise the structure and simply continued the text instead of
-     * answering: echoing the instruction back, inventing its own follow-up
-     * questions, and rambling. That was the cause of the gibberish, not the
-     * formatting of the reply afterwards.
-     */
-    private fun buildPrompt(): String {
-        // Only recent turns. These have small context windows and a long chat
-        // pushes the actual question out of view.
-        val maxHistory = 10
-
-        val history = messages
-            .drop(if (messages.first().isUser.not()) 1 else 0)
-            .dropLast(1)
-            .takeLast(maxHistory)
-            .map { if (it.isUser) it else ChatMessage(ReplyFormatter.clean(it.text), false) }
-
-        val format = ModelLibrary.models
-            .firstOrNull { it.fileName == activeModelFile }
-            ?.promptFormat
-            ?: PromptFormat.GEMMA
-
-        return format.build(history, ReplyFormatter.SYSTEM_INSTRUCTION)
-    }
-
-    /**
-     * Scrolls to the newest message, but only when you were already at the
-     * bottom, because otherwise reading back through a long answer is impossible,
-     * because the list yanks you to the end again.
-     */
-    private fun keepAtBottomIfAlreadyThere() {
-        val lm = binding.recyclerView.layoutManager as? LinearLayoutManager ?: return
-        val last = lm.findLastVisibleItemPosition()
-        if (last >= messages.lastIndex - 2) {
-            binding.recyclerView.scrollToPosition(messages.lastIndex)
-        }
-    }
-
-    private fun addWelcomeMessage() {
-        addMessage(
-            ChatMessage(
-                "Hi! I'm running locally on your device, no internet needed. Ask me anything!",
-                isUser = false
-            )
-        )
-    }
-
-    private fun addMessage(msg: ChatMessage) {
-        messages.add(msg)
-        saveCurrent()
-        adapter.notifyItemInserted(messages.lastIndex)
-        binding.recyclerView.scrollToPosition(messages.lastIndex)
-    }
-
-    // onResume = called every time you come BACK to this screen
-    // (e.g. after returning from ModelLibraryActivity)
-    // We reload the model if the user changed their selection
-    override fun onResume() {
-        super.onResume()
-        val newModel = prefs.getString("active_model", "") ?: ""
-        if (newModel != activeModelFile) {
-            activeModelFile = newModel
-            llm?.close()
-            llm = null
-            // The conversation stays. Changing which model answers is not a
-            // reason to throw away what was already said.
-            loadModel()
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        saveCurrent()
-        if (::chatListAdapter.isInitialized) chatListAdapter.notifyDataSetChanged()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        llm?.close()
     }
 }

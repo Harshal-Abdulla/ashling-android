@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The dark palette. The brand purple is lighter here because the normal one is
+  hard to see against near-black.
+-->
+<resources>
+    <color name="brand">#B9A7FF</color>
+    <color name="brand_tint">#332B57</color>
+    <color name="on_brand">#22174F</color>
+
+    <color name="bg">#121019</color>
+    <color name="surface">#1C1926</color>
+    <color name="surface_sunken">#2A2638</color>
+    <color name="divider">#383348</color>
+
+    <color name="text">#EDEAF6</color>
+    <color name="text_muted">#ABA5C0</color>
+
+    <color name="bubble_user">#6C51D3</color>
+    <color name="on_bubble_user">#FFFFFF</color>
+    <color name="bubble_ai">#1C1926</color>
+
+    <color name="notice_bg">#3B2F17</color>
+    <color name="notice_text">#F3DDAE</color>
+
+    <color name="good">#81C784</color>
+    <color name="warn">#FFB074</color>
+    <color name="bad">#F2B8B5</color>
+</resources>

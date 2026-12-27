@@ -44,17 +44,21 @@ From the command line instead of the IDE:
 ./gradlew assembleDebug
 ```
 
-The APK lands in `app/build/outputs/apk/debug/`.
+The APK lands in `app/build/outputs/apk/debug/`. To run the tests:
+
+```
+./gradlew testDebugUnitTest
+```
 
 ## 4. Get a model
 
 The app ships without one, because model files are over a gigabyte.
 
-Open the app, go to **Switch Model**, and pick one. It downloads inside the app.
-Qwen 2.5 1.5B is the one to choose. There is no need to download anything
-manually or push files over adb.
+Open the app, tap **Choose a model**, and pick one. The one marked "Best for this
+phone" is the safe choice. You can leave the app while it downloads. There is no
+need to download anything manually or push files over adb.
 
-Five of the models need no account. The Gemma ones are behind Kaggle and need a
+Six of the models need no account. The Gemma ones are behind Kaggle and need a
 free account and an API token, which the README explains.
 
 ## If something goes wrong
@@ -67,8 +71,9 @@ Gradle 9 both fail. The wrapper pins the Gradle version, so the JDK is the one
 to check.
 
 **The app crashes when a model loads.** The phone probably does not have enough
-free RAM for that model. Close everything else, or pick a smaller one. SmolLM
-135M runs on anything.
+free memory for that model. Open the app again: it notices, and does not load
+that model by itself a second time. Pick a smaller one. SmolLM 135M runs on
+anything.
 
 **First reply is very slow.** That is normal. The model is being loaded into
 memory. Later messages in the same session are faster.

@@ -1,7 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ashling</string>
-    <string name="app_tagline">Your personal AI. Free. Private. Always.</string>
+
+    <!-- First launch -->
     <string name="accuracy_warning_title">Before you start</string>
-    <string name="accuracy_warning_message">Ashling runs AI entirely on your device: no internet, no data collection, no cost.\n\nHowever, AI can be inaccurate, biased or wrong. Do not use for medical, legal or financial decisions. Always verify important information.</string>
-    <string name="ai_disclaimer">Ashling runs a small model on your phone and can get things wrong. Check anything important.</string>
+    <string name="accuracy_warning_message">Ashling runs AI entirely on your phone. Your chats never leave it.\n\nSmall models like these get things wrong, and sound sure of themselves when they do. Do not rely on one for medical, legal or financial decisions, and check anything important.</string>
+    <string name="i_understand">I understand</string>
+    <string name="ai_disclaimer">Small models get things wrong. Check anything important.</string>
+
+    <!-- Chat -->
+    <string name="open_chats">Your chats</string>
+    <string name="new_chat">New chat</string>
+    <string name="more">More</string>
+    <string name="message_hint">Message Ashling</string>
+    <string name="send">Send</string>
+    <string name="stop">Stop answering</string>
+    <string name="thinking">Thinking…</string>
+    <string name="empty_title">What can I help with?</string>
+    <string name="empty_ready">This runs on your phone, so it works offline and nothing you type is sent anywhere.</string>
+    <string name="empty_no_model">First, download a model. It is a one-time download, and after that everything works offline.</string>
+    <string name="get_model">Choose a model</string>
+    <string name="suggestion_1">Explain compound interest with an example</string>
+    <string name="suggestion_2">Write a polite email asking for a deadline extension</string>
+    <string name="suggestion_3">Give me three tips for a job interview</string>
+    <string name="saved_on_phone">Saved on this phone only.</string>
+    <string name="models">Models</string>
+    <string name="share_chat">Share chat</string>
+    <string name="delete_this_chat">Delete chat</string>
+    <string name="delete_chat">Delete chat: %s</string>
+    <string name="delete_chat_question">Delete this chat?</string>
+    <string name="delete">Delete</string>
+    <string name="keep">Keep</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="share">Share</string>
+
+    <!-- Model status -->
+    <string name="choose_model">No model yet</string>
+    <string name="no_model_banner">No model is chosen, so nothing can answer. Tap to pick one.</string>
+    <string name="loading_model">Loading %s…</string>
+    <string name="model_not_loaded">Model not loaded</string>
+
+    <!-- Model library -->
+    <string name="back">Back</string>
+    <string name="phone_summary">Your phone: %1$d GB memory, %2$.1f GB storage free</string>
+    <string name="recommended">Best for this phone</string>
+    <string name="model_needs">%1$s download\nNeeds %2$s storage and %3$d GB memory</string>
+    <string name="fit_good">Runs well on this phone</string>
+    <string name="fit_tight">Might be slow on this phone</string>
+    <string name="fit_too_big">Too big for this phone</string>
+    <string name="licence">Licence: %s</string>
+    <string name="in_use">In use</string>
+    <string name="use_model">Use this model</string>
+    <string name="download">Download</string>
+    <string name="resume_download">Resume download</string>
+    <string name="downloading">Downloading %d%%</string>
+    <string name="pause">Pause</string>
+    <string name="cancel">Cancel</string>
+    <string name="download_question">Download %s?</string>
+    <string name="warn_metered">You are on mobile data. This will use %s of it. Wifi is a better idea.</string>
+    <string name="warn_too_big">This model needs more memory than your phone has, so it will probably fail to load.</string>
+    <string name="delete_model">Delete %s</string>
+    <string name="delete_model_question">Delete %s?</string>
+    <string name="delete_model_message">This frees up %.1f GB. You can download it again later.</string>
+
+    <!-- Kaggle -->
+    <string name="kaggle_title">Kaggle account</string>
+    <string name="kaggle_steps">Google shares the Gemma models through Kaggle, which needs a free account.\n\n1. Accept the licence on the model\'s page.\n2. In your Kaggle settings, under API, create a token. It downloads a small file with your username and key in it.\n3. Copy them in here. They stay on this phone.</string>
+    <string name="kaggle_licence">Open model page</string>
+    <string name="kaggle_token">Open Kaggle settings</string>
+    <string name="kaggle_username">Kaggle username</string>
+    <string name="kaggle_key">Kaggle API key</string>
+    <string name="kaggle_change">Change Kaggle details</string>
+    <string name="save_and_download">Save and download</string>
+    <string name="fill_both">Fill in both boxes</string>
 </resources>
